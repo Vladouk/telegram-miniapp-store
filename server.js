@@ -3650,10 +3650,79 @@ if (process.argv.includes("--seed")) {
 } else {
   const PORT = config.port;
 
+  // Публікація товару в Telegram канал
+  app.post("/api/admin/publish-to-channel", async (req, res) => {
+    try {
+      const adminId = req.headers.adminid || req.headers.adminId;
+      if (!isAdminId(adminId)) return res.status(403).json({ error: "Not authorized" });
+
+      const { productId } = req.body;
+      if (!productId) return res.status(400).json({ error: "productId required" });
+
+      const product = await prisma.product.findUnique({ where: { id: parseInt(productId) } });
+      if (!product) return res.status(404).json({ error: "Product not found" });
+
+      const channel = '@Khanchych_shop';
+      const contactLink = 'https://t.me/+380680162091';
+
+      const caption = `${product.emoji || '📦'} <b>${product.name}</b>\n\n` +
+        (product.description ? `${product.description}\n\n` : '') +
+        `💰 Ціна: <b>${product.price} грн</b>\n\n` +
+        `Для замовлення пишіть сюди 📝 <a href="${contactLink}">Telegram</a>`;
+
+      // Перевіряємо чи є фото
+      let imageUrl = product.imageUrl && !product.imageUrl.includes('placeholder.com') ? product.imageUrl : null;
+
+      // Якщо imageUrl — це /api/images/... (збережено в БД) — беремо з БД
+      let imageData = null;
+      if (product.imageUrl && product.imageUrl.includes('/api/images/')) {
+        const filename = product.imageUrl.split('/api/images/')[1];
+        const img = await prisma.image.findUnique({ where: { filename } });
+        if (img) imageData = img;
+      }
+
+      let result;
+      if (imageData) {
+        // Відправляємо фото з БД
+        const photoFormData = new FormData();
+        photoFormData.append('chat_id', channel);
+        photoFormData.append('photo', new Blob([imageData.data], { type: imageData.mimeType }), 'photo.jpg');
+        photoFormData.append('caption', caption);
+        photoFormData.append('parse_mode', 'HTML');
+        result = await fetch(`https://api.telegram.org/bot${config.botToken}/sendPhoto`, {
+          method: 'POST', body: photoFormData
+        });
+      } else if (imageUrl) {
+        // Відправляємо по URL
+        result = await fetch(`https://api.telegram.org/bot${config.botToken}/sendPhoto`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: channel, photo: imageUrl, caption, parse_mode: 'HTML' })
+        });
+      } else {
+        // Без фото — просто текст
+        result = await fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: channel, text: caption, parse_mode: 'HTML' })
+        });
+      }
+
+      if (!result.ok) {
+        const err = await result.json();
+        throw new Error(err.description || 'Telegram API error');
+      }
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Publish to channel error:', error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   app.listen(PORT, () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
     console.log(`Environment: ${config.env}`);
   });
 }
-
 export default app;

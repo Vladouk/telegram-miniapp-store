@@ -499,8 +499,16 @@ window.renderAdminProductsList = function (page) {
             delBtn.textContent = '🗑️';
             delBtn.onclick = () => deleteProduct(p.id);
 
+            const publishBtn = document.createElement('button');
+            publishBtn.className = 'btn-small';
+            publishBtn.style.background = '#0088cc';
+            publishBtn.title = 'Опублікувати в канал';
+            publishBtn.textContent = '📢';
+            publishBtn.onclick = () => publishProductToChannel(p.id, p.name);
+
             right.appendChild(stockInput);
             right.appendChild(editBtn);
+            right.appendChild(publishBtn);
             right.appendChild(delBtn);
 
             row.appendChild(left);
@@ -2439,6 +2447,30 @@ window.sendPaymentScreenshot = async function () {
 
 window.contactOwner = function () {
     window.open('https://t.me/+380680162091', '_blank');
+}
+
+// Публікація товару в Telegram канал
+window.publishProductToChannel = async function (productId, productName) {
+    if (!confirm(`Опублікувати "${productName}" в канал @Khanchych_shop?`)) return;
+    try {
+        showLoading(true);
+        const adminHeaders = getAdminHeaders();
+        const r = await fetch(CONFIG.API_URL + '/admin/publish-to-channel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...adminHeaders },
+            body: JSON.stringify({ productId })
+        });
+        const data = await r.json();
+        if (r.ok) {
+            showToast('✅ Товар опубліковано в каналі!');
+        } else {
+            showToast('❌ Помилка: ' + (data.error || 'Невідома помилка'));
+        }
+    } catch(e) {
+        showToast('❌ Помилка: ' + e.message);
+    } finally {
+        showLoading(false);
+    }
 }
 
 // Відкрити чат з клієнтом (якщо немає username — через бота)
